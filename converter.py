@@ -83,6 +83,90 @@ def convert_image_to_svg(input_path: str, params: ConversionParams) -> str:
     return output_path
 
 
+ICON_SIZES = {
+    "favicon 16x16": (16, 16),
+    "favicon 32x32": (32, 32),
+    "favicon 48x48": (48, 48),
+    "Apple Touch Icon 57x57": (57, 57),
+    "Apple Touch Icon 60x60": (60, 60),
+    "Apple Touch Icon 72x72": (72, 72),
+    "Apple Touch Icon 76x76": (76, 76),
+    "Apple Touch Icon 114x114": (114, 114),
+    "Apple Touch Icon 120x120": (120, 120),
+    "Apple Touch Icon 144x144": (144, 144),
+    "Apple Touch Icon 152x152": (152, 152),
+    "Apple Touch Icon 180x180": (180, 180),
+    "Android 192x192": (192, 192),
+    "Android 512x512": (512, 512),
+    "OGP画像 1200x630": (1200, 630),
+    "カスタムサイズ": None,
+}
+
+ICON_PRESETS = {
+    "favicon セット": ["favicon 16x16", "favicon 32x32", "favicon 48x48"],
+    "Apple Touch Icon セット": [
+        "Apple Touch Icon 60x60",
+        "Apple Touch Icon 76x76",
+        "Apple Touch Icon 120x120",
+        "Apple Touch Icon 152x152",
+        "Apple Touch Icon 180x180",
+    ],
+    "Android セット": ["Android 192x192", "Android 512x512"],
+    "全サイズ": [k for k in ICON_SIZES if k != "カスタムサイズ"],
+}
+
+
+def resize_image(input_path: str, width: int, height: int, output_path: str, fmt: str = "PNG"):
+    with Image.open(input_path) as img:
+        if img.mode == "RGBA" and fmt == "ICO":
+            resized = img.resize((width, height), Image.Resampling.LANCZOS)
+        elif img.mode != "RGBA":
+            img = img.convert("RGBA")
+            resized = img.resize((width, height), Image.Resampling.LANCZOS)
+        else:
+            resized = img.resize((width, height), Image.Resampling.LANCZOS)
+
+        if fmt == "ICO":
+            resized.save(output_path, format="ICO", sizes=[(width, height)])
+        else:
+            resized.save(output_path, format=fmt)
+    return output_path
+
+
+class IconGeneratorWorker(QThread):
+    finished = Signal(list)  # list of (name, path) tuples
+    progress = Signal(int, int)  # current, total
+    error = Signal(str)
+
+    def __init__(self, input_path: str, sizes: dict, output_dir: str, fmt: str = "PNG"):
+        super().__init__()
+        self.input_path = input_path
+        self.sizes = sizes  # {name: (w, h)}
+        self.output_dir = output_dir
+        self.fmt = fmt
+
+    def run(self):
+        try:
+            valid, msg = validate_image(self.input_path)
+            if not valid:
+                self.error.emit(msg)
+                return
+
+            results = []
+            total = len(self.sizes)
+            for i, (name, (w, h)) in enumerate(self.sizes.items()):
+                ext = ".ico" if self.fmt == "ICO" else ".png"
+                safe_name = name.replace(" ", "_").replace("/", "_")
+                output_path = os.path.join(self.output_dir, f"{safe_name}_{w}x{h}{ext}")
+                resize_image(self.input_path, w, h, output_path, self.fmt)
+                results.append((name, output_path, w, h))
+                self.progress.emit(i + 1, total)
+
+            self.finished.emit(results)
+        except Exception as e:
+            self.error.emit(f"リサイズエラー: {e}")
+
+
 class ConversionWorker(QThread):
     finished = Signal(str)
     error = Signal(str)

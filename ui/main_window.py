@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QStatusBar,
     QStackedWidget,
+    QTabBar,
 )
 from PySide6.QtCore import Qt
 
@@ -18,12 +19,44 @@ from converter import ConversionWorker, ConversionParams
 from ui.drop_zone import DropZone
 from ui.preview_panel import PreviewPanel
 from ui.settings_panel import SettingsPanel
+from ui.icon_panel import IconPanel
+
+
+TAB_STYLE = """
+QTabBar {
+    background: transparent;
+    border: none;
+}
+QTabBar::tab {
+    background: #1a1a2e;
+    color: #888888;
+    border: 1px solid #222233;
+    border-bottom: none;
+    border-top-left-radius: 10px;
+    border-top-right-radius: 10px;
+    padding: 10px 28px;
+    margin-right: 4px;
+    font-size: 14px;
+    font-weight: bold;
+    min-width: 140px;
+}
+QTabBar::tab:selected {
+    background: #111118;
+    color: #ffffff;
+    border-color: #6366f1;
+    border-bottom: 2px solid #6366f1;
+}
+QTabBar::tab:hover:!selected {
+    background: #222233;
+    color: #cccccc;
+}
+"""
 
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("PNG → SVG コンバーター")
+        self.setWindowTitle("画像ツールボックス — SVG変換 & アイコン生成")
         self.setMinimumSize(1100, 750)
         self.resize(1200, 800)
 
@@ -38,22 +71,22 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         main_layout = QVBoxLayout(central)
         main_layout.setContentsMargins(24, 20, 24, 16)
-        main_layout.setSpacing(16)
+        main_layout.setSpacing(12)
 
         # ヘッダー
         header = QHBoxLayout()
         title_area = QVBoxLayout()
-        title = QLabel("PNG → SVG コンバーター")
+        title = QLabel("画像ツールボックス")
         title.setObjectName("title")
         title_area.addWidget(title)
 
-        subtitle = QLabel("VTracer エンジンによる高画質ベクター変換")
+        subtitle = QLabel("高画質 SVG変換  &  HPアイコン一括生成")
         subtitle.setObjectName("subtitle")
         title_area.addWidget(subtitle)
         header.addLayout(title_area)
         header.addStretch()
 
-        # 新しい画像ボタン（結果表示時用）
+        # 新しい画像ボタン
         self._new_btn = QPushButton("新しい画像")
         self._new_btn.setObjectName("secondary")
         self._new_btn.clicked.connect(self._reset)
@@ -68,39 +101,87 @@ class MainWindow(QMainWindow):
 
         main_layout.addLayout(header)
 
-        # コンテンツエリア
-        self._content_stack = QStackedWidget()
+        # タブバー
+        self._tab_bar = QTabBar()
+        self._tab_bar.setStyleSheet(TAB_STYLE)
+        self._tab_bar.addTab("SVG 変換")
+        self._tab_bar.addTab("アイコン生成")
+        self._tab_bar.currentChanged.connect(self._on_tab_changed)
+        main_layout.addWidget(self._tab_bar)
 
-        # ページ1: ドロップゾーン
-        self._drop_zone = DropZone()
-        self._drop_zone.file_dropped.connect(self._on_file_selected)
-        self._content_stack.addWidget(self._drop_zone)
+        # メインコンテンツのスタック（タブ全体を切り替え）
+        self._main_stack = QStackedWidget()
 
-        # ページ2: プレビュー + 設定
-        editor_page = QWidget()
-        editor_layout = QHBoxLayout(editor_page)
-        editor_layout.setContentsMargins(0, 0, 0, 0)
-        editor_layout.setSpacing(20)
+        # === タブ1: SVG変換 ===
+        svg_tab = QWidget()
+        svg_layout = QVBoxLayout(svg_tab)
+        svg_layout.setContentsMargins(0, 0, 0, 0)
+        svg_layout.setSpacing(0)
+
+        self._svg_content_stack = QStackedWidget()
+
+        # SVGタブ内 ページ1: ドロップゾーン
+        self._svg_drop_zone = DropZone()
+        self._svg_drop_zone.file_dropped.connect(self._on_svg_file_selected)
+        self._svg_content_stack.addWidget(self._svg_drop_zone)
+
+        # SVGタブ内 ページ2: プレビュー + 設定
+        svg_editor = QWidget()
+        svg_editor_layout = QHBoxLayout(svg_editor)
+        svg_editor_layout.setContentsMargins(0, 8, 0, 0)
+        svg_editor_layout.setSpacing(20)
 
         self._preview_panel = PreviewPanel()
-        editor_layout.addWidget(self._preview_panel, 1)
+        svg_editor_layout.addWidget(self._preview_panel, 1)
 
         self._settings_panel = SettingsPanel()
         self._settings_panel.convert_requested.connect(self._start_conversion)
-        editor_layout.addWidget(self._settings_panel)
+        svg_editor_layout.addWidget(self._settings_panel)
 
-        self._content_stack.addWidget(editor_page)
-        main_layout.addWidget(self._content_stack, 1)
+        self._svg_content_stack.addWidget(svg_editor)
+        svg_layout.addWidget(self._svg_content_stack)
+        self._main_stack.addWidget(svg_tab)
+
+        # === タブ2: アイコン生成 ===
+        icon_tab = QWidget()
+        icon_layout = QVBoxLayout(icon_tab)
+        icon_layout.setContentsMargins(0, 0, 0, 0)
+        icon_layout.setSpacing(0)
+
+        self._icon_content_stack = QStackedWidget()
+
+        # アイコンタブ内 ページ1: ドロップゾーン
+        self._icon_drop_zone = DropZone()
+        self._icon_drop_zone.file_dropped.connect(self._on_icon_file_selected)
+        self._icon_content_stack.addWidget(self._icon_drop_zone)
+
+        # アイコンタブ内 ページ2: アイコンパネル
+        self._icon_panel = IconPanel()
+        self._icon_content_stack.addWidget(self._icon_panel)
+
+        icon_layout.addWidget(self._icon_content_stack)
+        self._main_stack.addWidget(icon_tab)
+
+        main_layout.addWidget(self._main_stack, 1)
 
         # ステータスバー
         status = QStatusBar()
         self.setStatusBar(status)
         status.showMessage("画像をドラッグ＆ドロップ、またはクリックして選択してください")
 
-    def _on_file_selected(self, file_path: str):
+    def _on_tab_changed(self, index: int):
+        self._main_stack.setCurrentIndex(index)
+        if index == 0:
+            self._save_btn.setVisible(self._output_path is not None)
+        else:
+            self._save_btn.setVisible(False)
+
+    # --- SVG変換タブ ---
+
+    def _on_svg_file_selected(self, file_path: str):
         self._input_path = file_path
         self._output_path = None
-        self._content_stack.setCurrentIndex(1)
+        self._svg_content_stack.setCurrentIndex(1)
         self._preview_panel.show_original(file_path)
         self._settings_panel.set_convert_enabled(True)
         self._new_btn.setVisible(True)
@@ -159,14 +240,30 @@ class MainWindow(QMainWindow):
                 dst.write(data)
             self.statusBar().showMessage(f"保存完了: {save_path}")
 
+    # --- アイコン生成タブ ---
+
+    def _on_icon_file_selected(self, file_path: str):
+        self._icon_content_stack.setCurrentIndex(1)
+        self._icon_panel.set_input_image(file_path)
+        self._new_btn.setVisible(True)
+        filename = os.path.basename(file_path)
+        self.statusBar().showMessage(f"読み込み完了: {filename}")
+
+    # --- 共通 ---
+
     def _reset(self):
-        self._input_path = None
-        self._output_path = None
-        self._content_stack.setCurrentIndex(0)
-        self._preview_panel.original.clear()
-        self._preview_panel.result.clear()
-        self._settings_panel.set_convert_enabled(False)
-        self._settings_panel.set_status("")
+        current_tab = self._tab_bar.currentIndex()
+        if current_tab == 0:
+            self._input_path = None
+            self._output_path = None
+            self._svg_content_stack.setCurrentIndex(0)
+            self._preview_panel.original.clear()
+            self._preview_panel.result.clear()
+            self._settings_panel.set_convert_enabled(False)
+            self._settings_panel.set_status("")
+            self._save_btn.setVisible(False)
+        else:
+            self._icon_content_stack.setCurrentIndex(0)
+
         self._new_btn.setVisible(False)
-        self._save_btn.setVisible(False)
         self.statusBar().showMessage("画像をドラッグ＆ドロップ、またはクリックして選択してください")
